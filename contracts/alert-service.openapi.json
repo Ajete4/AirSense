@@ -1,0 +1,43 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "AirSense Alert Service API",
+    "version": "0.1.0",
+    "description": "Ekspozon alarmet e krijuara nga tejkalimi i pragjeve PM2.5/PM10."
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "operationId": "getHealth",
+        "responses": { "200": { "description": "Shërbimi është i shëndetshëm" } }
+      }
+    },
+    "/alerts": {
+      "get": {
+        "operationId": "listAlerts",
+        "responses": {
+          "200": {
+            "description": "Lista e alarmeve",
+            "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Alert" } } } }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Alert": {
+        "type": "object",
+        "required": ["id", "eventId", "sensorId", "pollutant", "value", "createdAt"],
+        "properties": {
+          "id": { "type": "string" },
+          "eventId": { "type": "string", "format": "uuid" },
+          "sensorId": { "type": "string" },
+          "pollutant": { "type": "string", "enum": ["pm25", "pm10"] },
+          "value": { "type": "number" },
+          "createdAt": { "type": "string", "format": "date-time" }
+        }
+      }
+    }
+  }
+}

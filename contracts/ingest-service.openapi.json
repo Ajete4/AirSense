@@ -1,0 +1,44 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "AirSense Ingest Service API",
+    "version": "0.1.0",
+    "description": "Pranon matje PM2.5/PM10 nga sensorët ose edge gateway-t."
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "operationId": "getHealth",
+        "responses": { "200": { "description": "Shërbimi është i shëndetshëm" } }
+      }
+    },
+    "/measurements": {
+      "post": {
+        "operationId": "createMeasurement",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Measurement" } } }
+        },
+        "responses": {
+          "202": { "description": "Matja u pranua për përpunim" },
+          "400": { "description": "Payload i pavlefshëm" }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Measurement": {
+        "type": "object",
+        "required": ["eventId", "sensorId", "timestamp", "pm25", "pm10"],
+        "properties": {
+          "eventId": { "type": "string", "format": "uuid" },
+          "sensorId": { "type": "string", "example": "mitrovica-north-001" },
+          "timestamp": { "type": "string", "format": "date-time" },
+          "pm25": { "type": "number", "minimum": 0 },
+          "pm10": { "type": "number", "minimum": 0 }
+        }
+      }
+    }
+  }
+}

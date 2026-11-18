@@ -1,0 +1,47 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "AirSense Dashboard Service API",
+    "version": "0.1.0",
+    "description": "Jep të dhëna për hartën, agregatet dhe alarmet e AirSense."
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "operationId": "getHealth",
+        "responses": { "200": { "description": "Shërbimi është i shëndetshëm" } }
+      }
+    },
+    "/map": {
+      "get": {
+        "operationId": "getMapReadings",
+        "responses": {
+          "200": {
+            "description": "Agregatet më të fundit për hartë",
+            "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/MapReading" } } } }
+          }
+        }
+      }
+    },
+    "/alerts": {
+      "get": {
+        "operationId": "getVisibleAlerts",
+        "responses": { "200": { "description": "Alarmet e dukshme në dashboard" } }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "MapReading": {
+        "type": "object",
+        "required": ["sensorId", "minute", "pm25Average", "pm10Average"],
+        "properties": {
+          "sensorId": { "type": "string" },
+          "minute": { "type": "string", "format": "date-time" },
+          "pm25Average": { "type": "number" },
+          "pm10Average": { "type": "number" }
+        }
+      }
+    }
+  }
+}
