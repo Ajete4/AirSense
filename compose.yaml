@@ -1,0 +1,73 @@
+services:
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    hostname: rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: airsense
+      POSTGRES_PASSWORD: airsense
+      POSTGRES_DB: ingest_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U airsense -d ingest_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  ingest-service:
+    build:
+      context: .
+      dockerfile: services/ingest-service/Dockerfile
+    environment:
+      PORT: 3001
+      DATABASE_URL: postgresql://airsense:airsense@postgres:5432/ingest_db
+      RABBITMQ_URL: amqp://rabbitmq:5672
+    ports:
+      - "3001:3001"
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+
+  alert-service:
+    build:
+      context: .
+      dockerfile: services/alert-service/Dockerfile
+    environment:
+      PORT: 3002
+      DATABASE_URL: postgresql://airsense:airsense@postgres:5432/alert_db
+      RABBITMQ_URL: amqp://rabbitmq:5672
+    ports:
+      - "3002:3002"
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+
+  dashboard-service:
+    build:
+      context: .
+      dockerfile: services/dashboard-service/Dockerfile
+    environment:
+      PORT: 3003
+      ALERT_SERVICE_URL: http://alert-service:3002
+    ports:
+      - "3003:3003"
+    depends_on:
+      alert-service:
+        condition: service_started
