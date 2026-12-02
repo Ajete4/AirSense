@@ -1,3 +1,4 @@
+
 {
   "openapi": "3.0.3",
   "info": {
@@ -9,7 +10,24 @@
     "/health": {
       "get": {
         "operationId": "getHealth",
-        "responses": { "200": { "description": "Shërbimi është i shëndetshëm" } }
+        "responses": {
+          "200": {
+            "description": "Shërbimi është i shëndetshëm"
+          }
+        }
+      }
+    },
+    "/ready": {
+      "get": {
+        "operationId": "getReadiness",
+        "responses": {
+          "200": {
+            "description": "PostgreSQL dhe konsumatori RabbitMQ janë gati"
+          },
+          "503": {
+            "description": "Shërbimi nuk është ende gati"
+          }
+        }
       }
     },
     "/alerts": {
@@ -18,7 +36,16 @@
         "responses": {
           "200": {
             "description": "Lista e alarmeve",
-            "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Alert" } } } }
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Alert"
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -28,14 +55,36 @@
     "schemas": {
       "Alert": {
         "type": "object",
-        "required": ["id", "eventId", "sensorId", "pollutant", "value", "createdAt"],
+        "required": [
+          "id",
+          "eventId",
+          "sensorId",
+          "pollutant",
+          "value",
+          "createdAt"
+        ],
         "properties": {
-          "id": { "type": "string" },
-          "eventId": { "type": "string", "format": "uuid" },
-          "sensorId": { "type": "string" },
-          "pollutant": { "type": "string", "enum": ["pm25", "pm10"] },
-          "value": { "type": "number" },
-          "createdAt": { "type": "string", "format": "date-time" }
+          "id": {
+            "type": "string"
+          },
+          "eventId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sensorId": {
+            "type": "string"
+          },
+          "pollutant": {
+            "type": "string",
+            "enum": ["pm25", "pm10"]
+          },
+          "value": {
+            "type": "number"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
         }
       }
     }

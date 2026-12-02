@@ -1,3 +1,4 @@
+
 import express from "express";
 import { Pool } from "pg";
 import { createEventChannel, publishMeasurement } from "../../../shared/src/rabbit.js";
@@ -55,7 +56,37 @@ async function dispatchOutbox() {
 }
 
 app.get("/health", (_request, response) => {
-  response.status(200).json({ service: "ingest-service", status: "ok", outbox: pool ? "postgres" : "memory" });
+  response.status(200).json({
+    service: "ingest-service",
+    status: "ok",
+    outbox: pool ? "postgres" : "memory"
+  });
+});
+
+app.get("/ready", async (_request, response) => {
+  if (!pool) {
+    response.status(200).json({
+      service: "ingest-service",
+      status: "ready",
+      storage: "memory"
+    });
+    return;
+  }
+
+  try {
+    await pool.query("SELECT 1");
+    response.status(200).json({
+      service: "ingest-service",
+      status: "ready",
+      storage: "postgres"
+    });
+  } catch {
+    response.status(503).json({
+      service: "ingest-service",
+      status: "not_ready",
+      reason: "database_unavailable"
+    });
+  }
 });
 
 app.post("/measurements", async (request, response) => {

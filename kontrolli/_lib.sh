@@ -175,6 +175,7 @@ k8s_docs() {
         }
         function val(s) { sub(/^[ \t-]*[A-Za-z]+:[ \t]*/, "", s); sub(/[ \t]+#.*$/, "", s); gsub(/["\047]/, "", s); sub(/[ \t]+$/, "", s); return s }
         FNR==1 { flush(); fname=FILENAME }
+	{ sub(/\r$/, "") }
         /^---/ { flush(); next }
         /^kind:/ { kind=val($0); next }
         /^metadata:/ { meta=1; next }

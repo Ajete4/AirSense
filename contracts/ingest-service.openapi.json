@@ -1,3 +1,4 @@
+
 {
   "openapi": "3.0.3",
   "info": {
@@ -9,7 +10,24 @@
     "/health": {
       "get": {
         "operationId": "getHealth",
-        "responses": { "200": { "description": "Shërbimi është i shëndetshëm" } }
+        "responses": {
+          "200": {
+            "description": "Shërbimi është i shëndetshëm"
+          }
+        }
+      }
+    },
+    "/ready": {
+      "get": {
+        "operationId": "getReadiness",
+        "responses": {
+          "200": {
+            "description": "Shërbimi është gati të pranojë kërkesa"
+          },
+          "503": {
+            "description": "Shërbimi nuk është ende gati"
+          }
+        }
       }
     },
     "/measurements": {
@@ -17,11 +35,21 @@
         "operationId": "createMeasurement",
         "requestBody": {
           "required": true,
-          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Measurement" } } }
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Measurement"
+              }
+            }
+          }
         },
         "responses": {
-          "202": { "description": "Matja u pranua për përpunim" },
-          "400": { "description": "Payload i pavlefshëm" }
+          "202": {
+            "description": "Matja u pranua për përpunim"
+          },
+          "400": {
+            "description": "Payload i pavlefshëm"
+          }
         }
       }
     }
@@ -30,13 +58,34 @@
     "schemas": {
       "Measurement": {
         "type": "object",
-        "required": ["eventId", "sensorId", "timestamp", "pm25", "pm10"],
+        "required": [
+          "eventId",
+          "sensorId",
+          "timestamp",
+          "pm25",
+          "pm10"
+        ],
         "properties": {
-          "eventId": { "type": "string", "format": "uuid" },
-          "sensorId": { "type": "string", "example": "mitrovica-north-001" },
-          "timestamp": { "type": "string", "format": "date-time" },
-          "pm25": { "type": "number", "minimum": 0 },
-          "pm10": { "type": "number", "minimum": 0 }
+          "eventId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sensorId": {
+            "type": "string",
+            "example": "mitrovica-north-001"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "pm25": {
+            "type": "number",
+            "minimum": 0
+          },
+          "pm10": {
+            "type": "number",
+            "minimum": 0
+          }
         }
       }
     }

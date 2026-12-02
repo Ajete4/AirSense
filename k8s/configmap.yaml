@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: airsense-config
+data:
+  RABBITMQ_URL: "amqp://rabbitmq:5672"
+  ALERT_SERVICE_URL: "http://alert-service:3002"

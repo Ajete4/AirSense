@@ -1,0 +1,8 @@
+﻿apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-init
+data:
+  01-create-service-databases.sql: |
+    CREATE DATABASE alert_db;
+    CREATE DATABASE dashboard_db;

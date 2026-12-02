@@ -162,6 +162,43 @@ app.get("/health", (_request, response) => {
   });
 });
 
+app.get("/ready", async (_request, response) => {
+  if (!pool || !rabbitUrl) {
+    response.status(503).json({
+      service: "alert-service",
+      status: "not_ready",
+      reason: "database_or_rabbitmq_not_configured"
+    });
+    return;
+  }
+
+  try {
+    await pool.query("SELECT 1");
+
+    if (!consumerTag) {
+      response.status(503).json({
+        service: "alert-service",
+        status: "not_ready",
+        reason: "rabbitmq_consumer_disconnected"
+      });
+      return;
+    }
+
+    response.status(200).json({
+      service: "alert-service",
+      status: "ready",
+      database: "connected",
+      consumer: "connected"
+    });
+  } catch {
+    response.status(503).json({
+      service: "alert-service",
+      status: "not_ready",
+      reason: "database_unavailable"
+    });
+  }
+});
+
 app.get("/alerts", async (_request, response) => {
   if (!pool) return response.status(200).json(localAlerts);
 
