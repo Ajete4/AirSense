@@ -12,7 +12,7 @@ const contract = JSON.parse(
 );
 
 test("ingest-service OpenAPI contract exposes health, readiness and measurements endpoints", () => {
-  assert.equal(contract.openapi, "3.0.4");
+  assert.equal(contract.openapi, "3.0.3");
 
   assert.ok(contract.paths["/health"]?.get);
   assert.ok(contract.paths["/ready"]?.get);
