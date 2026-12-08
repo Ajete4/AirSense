@@ -1,0 +1,213 @@
+﻿
+name: AirSense CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  test:
+    name: Contract Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript typecheck
+        run: npm run typecheck
+
+      - name: Run contract tests
+        run: npm run test:contract
+
+  build-and-push:
+    name: Build and Push Images
+    runs-on: ubuntu-latest
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set image prefix
+        run: |
+          echo "IMAGE_PREFIX=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/airsense" >> "$GITHUB_ENV"
+
+      - name: Login to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build and push ingest-service
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: services/ingest-service/Dockerfile
+          push: true
+          tags: ${{ env.IMAGE_PREFIX }}-ingest-service:${{ github.sha }}
+
+      - name: Build and push alert-service
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: services/alert-service/Dockerfile
+          push: true
+          tags: ${{ env.IMAGE_PREFIX }}-alert-service:${{ github.sha }}
+
+      - name: Build and push dashboard-service
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: services/dashboard-service/Dockerfile
+          push: true
+          tags: ${{ env.IMAGE_PREFIX }}-dashboard-service:${{ github.sha }}
+
+  deploy-and-smoke:
+    name: Deploy to kind and Smoke Test
+    runs-on: ubuntu-latest
+    needs: build-and-push
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+
+    permissions:
+      contents: read
+      packages: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set image prefix
+        run: |
+          echo "IMAGE_PREFIX=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/airsense" >> "$GITHUB_ENV"
+
+      - name: Login to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Create kind cluster
+        uses: helm/kind-action@v1.15.2
+        with:
+          cluster_name: airsense
+          wait: 120s
+
+      - name: Pull and load application images
+        run: |
+          docker pull "$IMAGE_PREFIX-ingest-service:$GITHUB_SHA"
+          docker pull "$IMAGE_PREFIX-alert-service:$GITHUB_SHA"
+          docker pull "$IMAGE_PREFIX-dashboard-service:$GITHUB_SHA"
+
+          kind load docker-image "$IMAGE_PREFIX-ingest-service:$GITHUB_SHA" --name airsense
+          kind load docker-image "$IMAGE_PREFIX-alert-service:$GITHUB_SHA" --name airsense
+          kind load docker-image "$IMAGE_PREFIX-dashboard-service:$GITHUB_SHA" --name airsense
+
+      - name: Create database secret
+        run: |
+          kubectl create secret generic airsense-secrets \
+            --from-literal=POSTGRES_PASSWORD=airsense-ci-password \
+            --from-literal=INGEST_DATABASE_URL=postgres://airsense:airsense-ci-password@postgres:5432/ingest_db \
+            --from-literal=ALERT_DATABASE_URL=postgres://airsense:airsense-ci-password@postgres:5432/alert_db
+
+      - name: Deploy infrastructure
+        run: |
+          kubectl apply -f k8s/postgres-init.yaml
+          kubectl apply -f k8s/configmap.yaml
+          kubectl apply -f k8s/postgres.yaml
+          kubectl apply -f k8s/rabbitmq.yaml
+
+          kubectl rollout status deployment/postgres --timeout=180s
+          kubectl rollout status deployment/rabbitmq --timeout=180s
+
+      - name: Deploy application services
+        run: |
+          kubectl apply -f k8s/ingest-service.yaml
+          kubectl apply -f k8s/alert-service.yaml
+          kubectl apply -f k8s/dashboard-service.yaml
+
+          kubectl set image deployment/ingest-service \
+            ingest-service="$IMAGE_PREFIX-ingest-service:$GITHUB_SHA"
+
+          kubectl set image deployment/alert-service \
+            alert-service="$IMAGE_PREFIX-alert-service:$GITHUB_SHA"
+
+          kubectl set image deployment/dashboard-service \
+            dashboard-service="$IMAGE_PREFIX-dashboard-service:$GITHUB_SHA"
+
+          kubectl rollout status deployment/ingest-service --timeout=180s
+          kubectl rollout status deployment/alert-service --timeout=180s
+          kubectl rollout status deployment/dashboard-service --timeout=180s
+
+      - name: Verify deployment status
+        run: |
+          kubectl get nodes
+          kubectl get deployments
+          kubectl get pods
+          kubectl get services
+
+      - name: Run end-to-end smoke test
+        run: |
+          kubectl port-forward svc/ingest-service 3001:3001 > /tmp/ingest.log 2>&1 &
+          INGEST_PID=$!
+
+          kubectl port-forward svc/dashboard-service 3003:3003 > /tmp/dashboard.log 2>&1 &
+          DASHBOARD_PID=$!
+
+          trap 'kill "$INGEST_PID" "$DASHBOARD_PID" 2>/dev/null || true' EXIT
+
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3001/health >/dev/null && \
+               curl -fsS http://127.0.0.1:3003/health >/dev/null; then
+              echo "Port forwarding is ready."
+              bash scripts/smoke.sh
+              exit 0
+            fi
+
+            echo "Waiting for services... ($attempt/30)"
+            sleep 2
+          done
+
+          echo "Port forwarding failed."
+          cat /tmp/ingest.log
+          cat /tmp/dashboard.log
+          exit 1
+
+      - name: Collect diagnostics on failure
+        if: failure()
+        run: |
+          kubectl get pods -o wide || true
+          kubectl get deployments || true
+          kubectl get events --sort-by=.metadata.creationTimestamp || true
+
+          kubectl logs deployment/ingest-service --tail=100 || true
+          kubectl logs deployment/alert-service --tail=100 || true
+          kubectl logs deployment/dashboard-service --tail=100 || true
