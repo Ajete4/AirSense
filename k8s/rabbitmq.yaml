@@ -1,3 +1,16 @@
+# PVC-ja ruan të dhënat e RabbitMQ edhe kur Pod-i rikrijohet.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: rabbitmq-pvc
+spec:
+  # ReadWriteOnce lejon montim për shkrim nga një node; mjafton për broker-in tonë me një replica.
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -6,6 +19,9 @@ metadata:
     app: rabbitmq
 spec:
   replicas: 1
+  # Recreate shmang që dy Pod-e të përdorin njëkohësisht volume-in ReadWriteOnce; gjatë rollout-it ka downtime të përkohshëm.
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app: rabbitmq
@@ -14,9 +30,13 @@ spec:
       labels:
         app: rabbitmq
     spec:
+      # Emri i qëndrueshëm ruan identitetin e node-it RabbitMQ pas rikrijimit të Pod-it.
+      hostname: rabbitmq
       securityContext:
         runAsUser: 100
         runAsGroup: 101
+        # Grupi i filesystem-it lejon procesin ekzistues të RabbitMQ të shkruajë në PVC.
+        fsGroup: 101
       containers:
         - name: rabbitmq
           image: rabbitmq:4-management-alpine
@@ -25,6 +45,10 @@ spec:
               name: amqp
             - containerPort: 15672
               name: management
+          volumeMounts:
+            # Gjendja e broker-it dhe mesazhet persistente ruhen në PVC.
+            - name: rabbitmq-data
+              mountPath: /var/lib/rabbitmq
           startupProbe:
             tcpSocket:
               port: 5672
@@ -50,6 +74,10 @@ spec:
             limits:
               cpu: 500m
               memory: 512Mi
+      volumes:
+        - name: rabbitmq-data
+          persistentVolumeClaim:
+            claimName: rabbitmq-pvc
 ---
 apiVersion: v1
 kind: Service
