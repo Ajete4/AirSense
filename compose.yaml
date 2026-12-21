@@ -10,7 +10,8 @@ services:
       # Ruhet gjendja e broker-it që queue-t durable dhe mesazhet persistent të mbijetojnë rikrijimin e container-it.
       - rabbitmq-data:/var/lib/rabbitmq
     healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      # Diagnostikimi përdor rabbitmq që të mos krijojë .erlang.cookie në pronësi të root.
+      test: ["CMD", "su-exec", "rabbitmq", "rabbitmq-diagnostics", "-q", "ping"]
       interval: 5s
       timeout: 5s
       retries: 12
