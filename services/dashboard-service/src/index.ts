@@ -4,6 +4,7 @@ import express from "express";
 const app = express();
 const port = Number(process.env.PORT ?? 3003);
 const alertServiceUrl = process.env.ALERT_SERVICE_URL ?? "http://localhost:3002";
+const ALERT_SERVICE_TIMEOUT_MS = 1000;
 
 app.get("/health", (_request, response) => {
   response.status(200).json({
@@ -15,7 +16,7 @@ app.get("/health", (_request, response) => {
 app.get("/ready", async (_request, response) => {
   try {
     const upstream = await fetch(`${alertServiceUrl}/ready`, {
-      signal: AbortSignal.timeout(1000)
+      signal: AbortSignal.timeout(ALERT_SERVICE_TIMEOUT_MS)
     });
 
     if (!upstream.ok) {
@@ -49,7 +50,7 @@ app.get("/map", (_request, response) => {
 app.get("/alerts", async (_request, response) => {
   try {
     const upstream = await fetch(`${alertServiceUrl}/alerts`, {
-      signal: AbortSignal.timeout(1000)
+      signal: AbortSignal.timeout(ALERT_SERVICE_TIMEOUT_MS)
     });
 
     if (!upstream.ok) throw new Error(`alert-service returned ${upstream.status}`);

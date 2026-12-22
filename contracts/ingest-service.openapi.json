@@ -52,6 +52,41 @@
           }
         }
       }
+    },
+    "/outbox/{eventId}/replay": {
+      "post": {
+        "operationId": "replayOutboxEvent",
+        "description": "Endpoint demonstrues për F2 që ripublikon një ngjarje ekzistuese nga Outbox për të verifikuar idempotencën e konsumuesit.",
+        "parameters": [
+          {
+            "name": "eventId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Ngjarja u ripublikua",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplayResult"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Ngjarja nuk u gjet në Outbox"
+          },
+          "409": {
+            "description": "RabbitMQ ose PostgreSQL nuk është i disponueshëm për replay"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -85,6 +120,20 @@
           "pm10": {
             "type": "number",
             "minimum": 0
+          }
+        }
+      },
+      "ReplayResult": {
+        "type": "object",
+        "required": ["replayed", "eventId"],
+        "properties": {
+          "replayed": {
+            "type": "boolean",
+            "example": true
+          },
+          "eventId": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       }
