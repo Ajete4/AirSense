@@ -9,6 +9,12 @@ const port = Number(process.env.PORT ?? 3001);
 const databaseUrl = process.env.DATABASE_URL;
 const rabbitUrl = process.env.RABBITMQ_URL;
 const pool = databaseUrl ? new Pool({ connectionString: databaseUrl }) : undefined;
+if (pool) {
+  // Gabimi i një lidhjeje idle në pool trajtohet që procesi të mos mbyllet kur PostgreSQL bie përkohësisht.
+  pool.on("error", (error) => {
+    console.error("PostgreSQL pool error:", error.message);
+  });
+}
 const localMeasurements = new Map<string, MeasurementReceived>();
 let dispatching = false;
 
