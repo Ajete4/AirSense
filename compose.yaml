@@ -6,8 +6,12 @@ services:
     ports:
       - "5672:5672"
       - "15672:15672"
+    volumes:
+      # Ruhet gjendja e broker-it që queue-t durable dhe mesazhet persistent të mbijetojnë rikrijimin e container-it.
+      - rabbitmq-data:/var/lib/rabbitmq
     healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      # Diagnostikimi përdor rabbitmq që të mos krijojë .erlang.cookie në pronësi të root.
+      test: ["CMD", "su-exec", "rabbitmq", "rabbitmq-diagnostics", "-q", "ping"]
       interval: 5s
       timeout: 5s
       retries: 12
@@ -90,3 +94,6 @@ services:
       timeout: 3s
       retries: 12
       start_period: 10s
+
+volumes:
+  rabbitmq-data:

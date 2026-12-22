@@ -9,8 +9,18 @@ const port = Number(process.env.PORT ?? 3001);
 const databaseUrl = process.env.DATABASE_URL;
 const rabbitUrl = process.env.RABBITMQ_URL;
 const pool = databaseUrl ? new Pool({ connectionString: databaseUrl }) : undefined;
+if (pool) {
+  // Gabimi i një lidhjeje idle në pool trajtohet që procesi të mos mbyllet kur PostgreSQL bie përkohësisht.
+  pool.on("error", (error) => {
+    console.error("PostgreSQL pool error:", error.message);
+  });
+}
 const localMeasurements = new Map<string, MeasurementReceived>();
 let dispatching = false;
+
+const OUTBOX_BATCH_SIZE = 50;
+const RABBITMQ_OPERATION_TIMEOUT_MS = 3_000;
+const RABBITMQ_CLOSE_TIMEOUT_MS = 1_000;
 
 app.use(express.json());
 
@@ -35,22 +45,117 @@ function isMeasurement(value: unknown): value is MeasurementReceived {
     && typeof item.pm10 === "number" && item.pm10 >= 0;
 }
 
+async function withTimeout<T>(operation: Promise<T>, timeoutMs: number, name: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  try {
+    return await Promise.race([
+      operation,
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Error(`${name} timed out after ${timeoutMs} ms`)), timeoutMs);
+      })
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function createBoundedEventChannel(url: string) {
+  const pendingChannel = createEventChannel(url);
+
+  try {
+    return await withTimeout(pendingChannel, RABBITMQ_OPERATION_TIMEOUT_MS, "RabbitMQ connection");
+  } catch (error) {
+    // Nëse lidhja përfundon pas timeout-it, mbyllet menjëherë që të mos mbetet connection i pambikëqyrur.
+    void pendingChannel.then(({ close }) => close()).catch(() => undefined);
+    throw error;
+  }
+}
+
 async function dispatchOutbox() {
   if (!pool || !rabbitUrl || dispatching) return;
+
+  // Transactional Outbox ruan eventin bashkë me matjen; kështu broker-i nuk është kusht për pranimin e kërkesës.
+  // dispatching pengon mbivendosjen në këtë proces, por jo në replica të tjera të ingest-service.
   dispatching = true;
+  let close: (() => Promise<void>) | undefined;
+
   try {
-    const { channel, close } = await createEventChannel(rabbitUrl);
-    const events = await pool.query<{ event_id: string; payload: MeasurementReceived }>(
-      "SELECT event_id, payload FROM outbox WHERE published_at IS NULL ORDER BY created_at LIMIT 50"
-    );
-    for (const event of events.rows) {
-      await publishMeasurement(channel, event.payload);
-      await pool.query("UPDATE outbox SET published_at = now() WHERE event_id = $1", [event.event_id]);
+    // Lidhja me RabbitMQ bëhet para BEGIN, që pritja e rrjetit të mos mbajë locks të databazës.
+    const eventChannel = await createBoundedEventChannel(rabbitUrl);
+    const { channel } = eventChannel;
+    close = eventChannel.close;
+
+    for (let index = 0; index < OUTBOX_BATCH_SIZE; index += 1) {
+      // Client-i i dedikuar mban të njëjtin transaksion dhe row lock deri te COMMIT ose ROLLBACK.
+      const client = await pool.connect();
+      let transactionOpen = false;
+      let discardClient = false;
+
+      try {
+        // PostgreSQL mban transaksionin dhe row lock-un deri te COMMIT ose ROLLBACK; RabbitMQ është operacion i jashtëm.
+        // ROLLBACK nuk e zhbën publikimin, prandaj consumer idempotency mbetet e nevojshme.
+        await client.query("BEGIN");
+        transactionOpen = true;
+
+        const result = await client.query<{ event_id: string; payload: MeasurementReceived }>(
+          `SELECT event_id, payload
+           FROM outbox
+           WHERE published_at IS NULL
+           ORDER BY created_at
+           FOR UPDATE SKIP LOCKED
+           LIMIT 1`
+        );
+        const event = result.rows[0];
+
+        // published_at IS NULL gjen vetëm eventet për retry; SKIP LOCKED lë replica të tjera të marrin rreshta të ndryshëm.
+        if (!event) {
+          await client.query("COMMIT");
+          transactionOpen = false;
+          break;
+        }
+
+        // Eventi shënohet i publikuar vetëm pas Publisher Confirm; timeout-i kufizon kohën e lock-ut gjatë pritjes së rrjetit.
+        await withTimeout(
+          publishMeasurement(channel, event.payload),
+          RABBITMQ_OPERATION_TIMEOUT_MS,
+          "RabbitMQ publisher confirm"
+        );
+        await client.query(
+          "UPDATE outbox SET published_at = now() WHERE event_id = $1 AND published_at IS NULL",
+          [event.event_id]
+        );
+        // COMMIT ruan që ky event është publikuar; eventet e tjera të batch-it claimohen në transaksione të shkurtra.
+        await client.query("COMMIT");
+        transactionOpen = false;
+      } catch (error) {
+        if (transactionOpen) {
+          // ROLLBACK e lë eventin pending kur publish/confirm dështon, që dispatcher-i ta provojë përsëri më vonë.
+          try {
+            await client.query("ROLLBACK");
+            transactionOpen = false;
+          } catch {
+            console.error("outbox dispatcher rollback failed; discarding PostgreSQL client");
+            discardClient = true;
+          }
+        } else {
+          // Nëse BEGIN dështoi, gjendja e transaksionit nuk dihet me siguri dhe client-i hiqet nga pool-i.
+          discardClient = true;
+        }
+        throw error;
+      } finally {
+        // Client-i me cleanup të pasigurt nuk kthehet për ripërdorim në pool.
+        client.release(discardClient ? new Error("discarding client after transaction cleanup failure") : undefined);
+      }
     }
-    await close();
   } catch (error) {
     console.error("outbox dispatcher will retry:", error instanceof Error ? error.message : error);
   } finally {
+    if (close) {
+      await withTimeout(close(), RABBITMQ_CLOSE_TIMEOUT_MS, "RabbitMQ connection close")
+        .catch(() => undefined);
+    }
+    // Consumer idempotency mbetet e domosdoshme: crash-i pas confirm por para COMMIT mund të sjellë publikim të përsëritur.
     dispatching = false;
   }
 }

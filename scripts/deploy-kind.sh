@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-KIND="/mnt/c/Users/Admin/AppData/Local/Microsoft/WinGet/Packages/Kubernetes.kind_Microsoft.Winget.Source_8wekyb3d8bbwe/kind.exe"
-DOCKER="/mnt/c/Users/Admin/AppData/Local/Programs/DockerDesktop/resources/bin/docker.exe"
-KUBECTL="/mnt/c/Users/Admin/AppData/Local/Programs/DockerDesktop/resources/bin/kubectl.exe"
+KIND="${KIND:-kind}"
+DOCKER="${DOCKER:-docker}"
+KUBECTL="${KUBECTL:-kubectl}"
 
 CLUSTER_NAME="airsense"
-WIN_ROOT="$(wslpath -w "$PWD")"
 
 echo "==> Kontrollimi i programeve..."
 "$KIND" version
@@ -34,13 +33,13 @@ fi
 
 echo "==> Ndertimi i imazheve..."
 "$DOCKER" build -t airsense-ingest-service:f3 \
-  -f "$(wslpath -w "$PWD/services/ingest-service/Dockerfile")" "$WIN_ROOT"
+  -f services/ingest-service/Dockerfile .
 
 "$DOCKER" build -t airsense-alert-service:f3 \
-  -f "$(wslpath -w "$PWD/services/alert-service/Dockerfile")" "$WIN_ROOT"
+  -f services/alert-service/Dockerfile .
 
 "$DOCKER" build -t airsense-dashboard-service:f3 \
-  -f "$(wslpath -w "$PWD/services/dashboard-service/Dockerfile")" "$WIN_ROOT"
+  -f services/dashboard-service/Dockerfile .
 
 echo "==> Ngarkimi i imazheve ne kind..."
 "$KIND" load docker-image \
@@ -52,7 +51,7 @@ echo "==> Ngarkimi i imazheve ne kind..."
   --name "$CLUSTER_NAME"
 
 echo "==> Aplikimi i manifesteve..."
-"$KUBECTL" apply -f "$(wslpath -w "$PWD/k8s")"
+"$KUBECTL" apply -f k8s
 
 echo "==> Pritja e Deployment-eve..."
 for deployment in postgres rabbitmq ingest-service alert-service dashboard-service; do

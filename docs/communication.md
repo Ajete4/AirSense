@@ -66,6 +66,16 @@ Nëse mesazhi ridërgohet, konsumatori kontrollon nëse `eventId` është përpu
 
 Mesazhi konfirmohet me ACK pas përfundimit të përpunimit dhe transaksionit në databazë.
 
+## Mesazhet e pavlefshme dhe retry
+
+`alert-service` e klasifikon JSON-in e prishur ose payload-in që nuk respekton kontratën e `measurement.received` si **Poison Message**. Bytes origjinale ruhen në queue-n durable `alert-service.failed`, së bashku me arsyen e sigurt të refuzimit, timestamp-in dhe identifikuesit e disponueshëm. Kjo queue nuk ka consumer ose replay automatik; shërben vetëm për analizë të kontrolluar.
+
+Publikimi në Failure Queue është `persistent` dhe `mandatory`. Consumer-i pret Publisher Confirm dhe verifikon që broker-i nuk e ktheu mesazhin si unroutable; vetëm atëherë bën ACK të mesazhit origjinal. Nëse ruajtja dështon, mesazhi origjinal nuk ACK-ohet.
+
+Gabimet e përkohshme ose të panjohura, si PostgreSQL i paarritshëm, nuk futen automatikisht në Failure Queue. Consumer channel mbyllet pa ACK për të shmangur immediate requeue loop; mekanizmi ekzistues rilidhet pas pesë sekondash dhe RabbitMQ i ridërgon mesazhet e pa-ACK-uara.
+
+Kjo është channel-level recovery, jo retry policy me limit attempts për çdo mesazh. Çdo lifecycle i channel-it e mban state-in e vet të recovery; callback-et e vjetra nuk mund të ndikojnë consumer-in e rilidhur. Nëse një gabim i panjohur përsëritet, ai do të provohet në çdo cikël reconnect dhe kërkon observability. Timeout-i i publikimit ndalon vetëm pritjen e consumer-it, jo domosdoshmërisht publikimin që tashmë e ka pranuar broker-i. Një crash pas publikimit të suksesshëm në Failure Queue, por para ACK-ut të originalit, mund të prodhojë duplicate në Failure Queue; idempotenca mbetet e nevojshme për rrjedhën normale të alarmeve.
+
 ## Rikuperimi dhe rilidhja
 
 `alert-service` përmban mekanizëm për rilidhje automatike me RabbitMQ. Në rast të humbjes së lidhjes, shërbimi provon përsëri pas një intervali prej pesë sekondash.
