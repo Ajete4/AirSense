@@ -4,7 +4,7 @@ import { CircuitBreaker, CircuitOpenError, retryTransient } from "./resilience.j
 import { createHttpMetrics } from "../../../shared/src/metrics.js";
 import { createLogger } from "../../../shared/src/logger.js";
 import { initialiseTracing, injectTraceHeaders, tracingMiddleware } from "../../../shared/src/tracing.js";
-
+// Inicializimi i OpenTelemetry përmes modulit të përbashkët të gjurmimit.
 initialiseTracing("dashboard-service");
 const app = express();
 const metrics = createHttpMetrics("dashboard-service");

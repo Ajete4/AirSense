@@ -15,7 +15,7 @@ import { calculateBackoffDelay } from "../../../shared/src/backoff.js";
 import { createHttpMetrics } from "../../../shared/src/metrics.js";
 import { createLogger } from "../../../shared/src/logger.js";
 import { initialiseTracing, tracingMiddleware } from "../../../shared/src/tracing.js";
-
+// Inicializimi i OpenTelemetry përmes modulit të përbashkët të gjurmimit.
 initialiseTracing("alert-service");
 const app = express();
 const metrics = createHttpMetrics("alert-service");
