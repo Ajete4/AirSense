@@ -6,7 +6,7 @@ import type { MeasurementReceived } from "../../../shared/src/events.js";
 import { createHttpMetrics } from "../../../shared/src/metrics.js";
 import { createLogger } from "../../../shared/src/logger.js";
 import { initialiseTracing, tracingMiddleware } from "../../../shared/src/tracing.js";
-
+// Inicializimi i OpenTelemetry përmes modulit të përbashkët të gjurmimit.
 initialiseTracing("ingest-service");
 const app = express();
 const metrics = createHttpMetrics("ingest-service");
