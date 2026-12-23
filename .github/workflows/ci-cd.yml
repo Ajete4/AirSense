@@ -16,7 +16,7 @@ defaults:
 
 jobs:
   test:
-    name: Contract Tests
+    name: Automated Tests
     runs-on: ubuntu-latest
 
     steps:
@@ -34,9 +34,14 @@ jobs:
 
       - name: TypeScript typecheck
         run: npm run typecheck
-
       - name: Run contract tests
         run: npm run test:contract
+
+      - name: Run resilience tests
+        run: npm run test:resilience
+
+      - name: Run tracing tests
+        run: npm run test:tracing
 
   build-and-push:
     name: Build and Push Images
