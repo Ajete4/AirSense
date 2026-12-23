@@ -15,6 +15,7 @@ test("ingest-service OpenAPI contract exposes health, readiness and measurements
   assert.equal(contract.openapi, "3.0.3");
 
   assert.ok(contract.paths["/health"]?.get);
+  assert.ok(contract.paths["/metrics"]?.get);
   assert.ok(contract.paths["/ready"]?.get);
   assert.ok(contract.paths["/measurements"]?.post);
 

@@ -6,7 +6,9 @@ const ALERT_CONSUMER_PREFETCH = 10;
 const CONFIRM_CHANNEL_LISTENER_LIMIT = ALERT_CONSUMER_PREFETCH + 2;
 
 export async function createEventChannel(url: string): Promise<{ channel: ConfirmChannel; close: () => Promise<void> }> {
-  const connection = await amqp.connect(url);
+  const connection = await amqp.connect(url, {
+  timeout: 3000
+});
   // ConfirmChannel mundëson Publisher Confirms para se outbox-i të shënohet si i publikuar.
   const channel = await connection.createConfirmChannel();
   // Exchange-i durable ruan konfigurimin e tij pas rinisjes së broker-it.

@@ -7,6 +7,7 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci
 
+COPY shared ./shared
 COPY services/dashboard-service/src ./services/dashboard-service/src
 
 RUN npx tsc \
