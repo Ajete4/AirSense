@@ -11,6 +11,7 @@ test("alert-service OpenAPI contract exposes health, readiness and alerts endpoi
   assert.equal(contract.openapi, "3.0.3");
 
   assert.ok(contract.paths["/health"]?.get, "GET /health must exist");
+  assert.ok(contract.paths["/metrics"]?.get, "GET /metrics must exist");
   assert.ok(contract.paths["/ready"]?.get, "GET /ready must exist");
   assert.ok(contract.paths["/alerts"]?.get, "GET /alerts must exist");
 

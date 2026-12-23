@@ -3,16 +3,31 @@ import express from "express";
 import { Pool } from "pg";
 import { createEventChannel, publishMeasurement } from "../../../shared/src/rabbit.js";
 import type { MeasurementReceived } from "../../../shared/src/events.js";
+import { createHttpMetrics } from "../../../shared/src/metrics.js";
+import { createLogger } from "../../../shared/src/logger.js";
+import { initialiseTracing, tracingMiddleware } from "../../../shared/src/tracing.js";
 
+initialiseTracing("ingest-service");
 const app = express();
+const metrics = createHttpMetrics("ingest-service");
+const logger = createLogger("ingest-service");
+app.use(tracingMiddleware("ingest-service", logger));
+app.use(metrics.middleware);
 const port = Number(process.env.PORT ?? 3001);
 const databaseUrl = process.env.DATABASE_URL;
 const rabbitUrl = process.env.RABBITMQ_URL;
-const pool = databaseUrl ? new Pool({ connectionString: databaseUrl }) : undefined;
+const pool = databaseUrl
+  ? new Pool({
+      connectionString: databaseUrl,
+      connectionTimeoutMillis: 3000,
+      statement_timeout: 5000,
+      query_timeout: 6000
+    })
+  : undefined;
 if (pool) {
   // Gabimi i një lidhjeje idle në pool trajtohet që procesi të mos mbyllet kur PostgreSQL bie përkohësisht.
   pool.on("error", (error) => {
-    console.error("PostgreSQL pool error:", error.message);
+    logger.error("PostgreSQL pool error", { error: error.message });
   });
 }
 const localMeasurements = new Map<string, MeasurementReceived>();
@@ -135,7 +150,7 @@ async function dispatchOutbox() {
             await client.query("ROLLBACK");
             transactionOpen = false;
           } catch {
-            console.error("outbox dispatcher rollback failed; discarding PostgreSQL client");
+            logger.error("outbox dispatcher rollback failed; discarding PostgreSQL client");
             discardClient = true;
           }
         } else {
@@ -149,7 +164,9 @@ async function dispatchOutbox() {
       }
     }
   } catch (error) {
-    console.error("outbox dispatcher will retry:", error instanceof Error ? error.message : error);
+    logger.error("outbox dispatcher will retry", {
+      error: error instanceof Error ? error.message : String(error)
+    });
   } finally {
     if (close) {
       await withTimeout(close(), RABBITMQ_CLOSE_TIMEOUT_MS, "RabbitMQ connection close")
@@ -167,6 +184,8 @@ app.get("/health", (_request, response) => {
     outbox: pool ? "postgres" : "memory"
   });
 });
+
+app.get("/metrics", metrics.handler);
 
 app.get("/ready", async (_request, response) => {
   if (!pool) {
@@ -257,4 +276,4 @@ app.post("/outbox/:eventId/replay", async (request, response) => {
 
 await initialiseDatabase();
 setInterval(() => void dispatchOutbox(), 1000);
-app.listen(port, () => console.log(`ingest-service listening on http://localhost:${port}`));
+app.listen(port, () => logger.info(`ingest-service listening on http://localhost:${port}`));

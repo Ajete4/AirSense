@@ -11,23 +11,45 @@ import {
 import { createChannelLifecycle } from "./channel-lifecycle.js";
 import { ALERT_QUEUE } from "../../../shared/src/events.js";
 import type { MeasurementReceived } from "../../../shared/src/events.js";
+import { calculateBackoffDelay } from "../../../shared/src/backoff.js";
+import { createHttpMetrics } from "../../../shared/src/metrics.js";
+import { createLogger } from "../../../shared/src/logger.js";
+import { initialiseTracing, tracingMiddleware } from "../../../shared/src/tracing.js";
 
+initialiseTracing("alert-service");
 const app = express();
+const metrics = createHttpMetrics("alert-service");
+const logger = createLogger("alert-service");
+app.use(tracingMiddleware("alert-service", logger));
+app.use(metrics.middleware);
 const port = Number(process.env.PORT ?? 3002);
+
 const pool = process.env.DATABASE_URL
-  ? new Pool({ connectionString: process.env.DATABASE_URL })
+  ? new Pool({
+      connectionString: process.env.DATABASE_URL,
+      connectionTimeoutMillis: 3000,
+      statement_timeout: 5000,
+      query_timeout: 6000
+    })
   : undefined;
+
 if (pool) {
   // Gabimi i një lidhjeje idle në pool trajtohet që procesi të mos mbyllet kur PostgreSQL bie përkohësisht.
   pool.on("error", (error) => {
-    console.error("PostgreSQL pool error:", error.message);
+    logger.error("PostgreSQL pool error", { error: error.message });
   });
 }
 const rabbitUrl = process.env.RABBITMQ_URL;
 const localAlerts: unknown[] = [];
+const RABBIT_RECONNECT_BACKOFF = {
+  initialDelayMs: 500,
+  maxDelayMs: 5_000,
+  jitterMs: 250
+};
 
 let reconnecting = false;
 let consumerTag: string | undefined;
+metrics.setRabbitConsumerConnected(false);
 
 class PermanentMessageError extends Error {
   constructor(readonly reason: string, readonly eventId?: string) {
@@ -126,7 +148,7 @@ async function processMessage(message: ConsumeMessage) {
         await client.query("ROLLBACK");
         transactionOpen = false;
       } catch {
-        console.error("alert-service rollback failed; discarding PostgreSQL client");
+        logger.error("alert-service rollback failed; discarding PostgreSQL client");
         discardClient = true;
       }
     } else {
@@ -142,12 +164,13 @@ async function startConsumer() {
   if (!pool || !rabbitUrl || reconnecting) return;
 
   reconnecting = true;
+  let reconnectAttempt = 0;
 
   while (true) {
     let close: (() => Promise<void>) | undefined;
 
     try {
-      console.log("Connecting to RabbitMQ...");
+      logger.info("Connecting to RabbitMQ");
 
       const result = await createEventChannel(rabbitUrl);
       const eventChannel = result.channel;
@@ -155,7 +178,7 @@ async function startConsumer() {
       await assertFailureQueue(eventChannel);
 
       const lifecycle = createChannelLifecycle(() => {
-        console.error("consumer-i i alarmeve do të rikuperohet përmes reconnect-it të channel-it");
+        logger.error("consumer-i i alarmeve do të rikuperohet përmes reconnect-it të channel-it");
         void eventChannel.close().catch(() => undefined);
       });
       const handleMessageFailure = async (message: ConsumeMessage, error: unknown) => {
@@ -167,17 +190,17 @@ async function startConsumer() {
             await publishFailedMessage(eventChannel, message, { reason: error.reason, eventId: error.eventId });
             if (!lifecycle.canAcknowledge()) return;
             eventChannel.ack(message);
-            console.warn("mesazhi i pavlefshëm u zhvendos te alert-service.failed");
+            logger.warn("mesazhi i pavlefshëm u zhvendos te alert-service.failed", { eventId: error.eventId });
           } catch {
             // Nëse ruajtja dështoi, originali nuk ACK-ohet dhe rikuperimi e ruan semantikën at-least-once.
-            console.error("mesazhi i dështuar nuk u ruajt; rikuperimi i kontrolluar do ta provojë përsëri");
+            logger.error("mesazhi i dështuar nuk u ruajt; rikuperimi i kontrolluar do ta provojë përsëri", { eventId: error.eventId });
             lifecycle.beginRecovery();
           }
           return;
         }
 
         // Gabimet e panjohura nuk hidhen në Failure Queue automatikisht; ato mund të jenë dështime të përkohshme të infrastrukturës.
-        console.error("consumer-i pati dështim të përkohshëm ose të panjohur; rikuperimi i kontrolluar do ta provojë përsëri");
+        logger.error("consumer-i pati dështim të përkohshëm ose të panjohur; rikuperimi i kontrolluar do ta provojë përsëri");
         lifecycle.beginRecovery();
       };
 
@@ -195,8 +218,10 @@ async function startConsumer() {
       });
 
       consumerTag = consumer.consumerTag;
+      metrics.setRabbitConsumerConnected(true);
+      reconnectAttempt = 0;
 
-      console.log("RabbitMQ consumer connected:", consumerTag);
+      logger.info(`RabbitMQ consumer connected: ${consumerTag}`);
 
       await new Promise<void>((resolve) => {
         const endLifecycle = () => {
@@ -206,19 +231,19 @@ async function startConsumer() {
 
         eventChannel.on("close", endLifecycle);
         eventChannel.on("error", (error) => {
-          console.error("RabbitMQ channel error:", error.message);
+          logger.error("RabbitMQ channel error", { error: error.message });
           endLifecycle();
         });
       });
 
-      console.warn("RabbitMQ connection lost. Reconnecting...");
+      logger.warn("RabbitMQ connection lost. Reconnecting");
     } catch (error) {
-      console.error(
-        "RabbitMQ consumer connection failed:",
-        error instanceof Error ? error.message : error
-      );
+      logger.error("RabbitMQ consumer connection failed", {
+        error: error instanceof Error ? error.message : String(error)
+      });
     } finally {
       consumerTag = undefined;
+      metrics.setRabbitConsumerConnected(false);
 
       if (close) {
         try {
@@ -229,7 +254,10 @@ async function startConsumer() {
       }
     }
 
-    await new Promise((resolve) => setTimeout(resolve, 5000));
+    // Dështimet e njëpasnjëshme presin më gjatë, por kufiri i mban rikuperimet të parashikueshme.
+    const reconnectDelay = calculateBackoffDelay(reconnectAttempt, RABBIT_RECONNECT_BACKOFF);
+    reconnectAttempt += 1;
+    await new Promise((resolve) => setTimeout(resolve, reconnectDelay));
   }
 }
 
@@ -241,6 +269,8 @@ app.get("/health", (_request, response) => {
     consumer: consumerTag ? "connected" : "disconnected"
   });
 });
+
+app.get("/metrics", metrics.handler);
 
 app.get("/ready", async (_request, response) => {
   if (!pool || !rabbitUrl) {
@@ -297,5 +327,5 @@ await initialiseDatabase();
 void startConsumer();
 
 app.listen(port, () => {
-  console.log(`alert-service listening on http://localhost:${port}`);
+  logger.info(`alert-service listening on http://localhost:${port}`);
 });
