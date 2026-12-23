@@ -1,5 +1,4 @@
-﻿
-name: AirSense CI/CD
+﻿name: AirSense CI/CD
 
 on:
   push:
@@ -16,7 +15,7 @@ defaults:
 
 jobs:
   test:
-    name: Automated Tests
+    name: Contract Tests
     runs-on: ubuntu-latest
 
     steps:
